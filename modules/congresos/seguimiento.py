@@ -803,7 +803,9 @@ def _datos_exportacion(
     return salida.getvalue()
 
 
-def _actor_actual(oficina_id: str) -> tuple[int | None, str]:
+def seleccionar_responsable_seguimiento(
+    oficina_id: str, *, modulo: str = "congreso"
+) -> tuple[int | None, str]:
     with get_connection() as con:
         responsables = [
             dict(item)
@@ -821,12 +823,12 @@ def _actor_actual(oficina_id: str) -> tuple[int | None, str]:
             opciones.append(opcion)
             nombres_opciones[opcion] = nombre
     if not opciones:
-        st.info("Agrega un responsable en la pestaña Responsables para registrar cambios.")
+        st.info("Agrega un responsable en Seguimiento Congreso → Responsables para registrar cambios.")
         return None, ""
     opcion_actor = st.selectbox(
         "¿Quién está actualizando la información?", opciones,
         format_func=lambda valor: nombres_opciones[valor],
-        key=f"congreso_actor_{oficina_id}",
+        key=f"{modulo}_actor_{oficina_id}",
     )
     actor_id = int(opcion_actor[1]) if opcion_actor[0] == "responsable" else None
     return actor_id, nombres_opciones[opcion_actor]
@@ -1624,7 +1626,7 @@ def mostrar_seguimiento_congreso() -> None:
         unsafe_allow_html=True,
     )
 
-    actor_id, actor_nombre = _actor_actual(oficina_id)
+    actor_id, actor_nombre = seleccionar_responsable_seguimiento(oficina_id)
     etiquetas = ["Seguimiento", "Responsables", "Historial"]
     if es_master:
         etiquetas.extend(["Proyección estudiantes", "Carga inicial"])

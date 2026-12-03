@@ -12,6 +12,8 @@ import os
 
 import psycopg2
 
+from database.requerimientos import DDL_REQUERIMIENTOS
+
 
 def _dsn() -> str:
     """
@@ -542,6 +544,7 @@ def init_db() -> None:
                 cur.execute(_DDL_CONGRESO_CHECKLIST)
                 cur.execute(_DDL_CONGRESO_CHECKLIST_RESPONSABLES)
                 cur.execute(_DDL_CONGRESO_CHECKLIST_HISTORIAL)
+                cur.execute(DDL_REQUERIMIENTOS)
                 cur.execute(_DDL_PROYECTOS_VINCULACION)
                 cur.execute(
                     "ALTER TABLE proyectos_vinculacion ALTER COLUMN fecha_fin DROP NOT NULL"

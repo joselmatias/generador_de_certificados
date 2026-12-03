@@ -12,7 +12,7 @@ import streamlit as st
 
 from utils.feature_flags import CERTIFICATE_GENERATION_ENABLED
 
-DB_SCHEMA_VERSION = 17
+DB_SCHEMA_VERSION = 18
 CONGRESO_SYNC_VERSION = 11
 
 
@@ -160,6 +160,7 @@ with st.sidebar:
     MODULOS_REGIONAL = {
         "🤝 Proyectos de vinculación":                    "proyectos_vinculacion",
         "📌 Seguimiento Congreso":                         "seguimiento_congreso",
+        "📨 Seguimiento de requerimientos":                 "seguimiento_requerimientos",
         "📋 Capacitaciones — Carga":                    "cap_carga",
         "🎓 Capacitaciones — Certificados":             "cap_certificados",
         "📜 Certificado Individual":                    "cert_individual",
@@ -206,6 +207,10 @@ elif modulo_id == "proyectos_vinculacion":
 elif modulo_id == "seguimiento_congreso":
     from modules.congresos.seguimiento import mostrar_seguimiento_congreso
     mostrar_seguimiento_congreso()
+
+elif modulo_id == "seguimiento_requerimientos":
+    from modules.requerimientos.seguimiento import mostrar_seguimiento_requerimientos
+    mostrar_seguimiento_requerimientos()
 
 elif modulo_id == "checklist_congreso" and es_master and es_guayaquil:
     from modules.congresos.checklist import mostrar_checklist_congreso
