@@ -88,7 +88,7 @@ def _df_convenios() -> pd.DataFrame:
 def _mapa_convenios(df: pd.DataFrame) -> go.Figure:
     """Mapa interactivo con base OpenStreetMap, límites provinciales y puntos por convenio.
 
-    - Usa Scattermapbox (sin token) con estilo open-street-map.
+    - Usa Scattermap (MapLibre) con estilo open-street-map y sin token.
     - Dibuja los polígonos del GeoJSON de provincias como líneas sobre el mapa.
     - Zoom inicial muestra tanto el Ecuador continental como las Galápagos.
     """
@@ -114,7 +114,7 @@ def _mapa_convenios(df: pd.DataFrame) -> go.Figure:
     geojson = _cargar_geojson_provincias()
     if geojson:
         all_lons, all_lats = _trazas_provincias(geojson)
-        fig.add_trace(go.Scattermapbox(
+        fig.add_trace(go.Scattermap(
             lon=all_lons,
             lat=all_lats,
             mode="lines",
@@ -130,12 +130,12 @@ def _mapa_convenios(df: pd.DataFrame) -> go.Figure:
         sub = df_map[mask]
         if sub.empty:
             continue
-        fig.add_trace(go.Scattermapbox(
+        fig.add_trace(go.Scattermap(
             lon=sub["lon_j"],
             lat=sub["lat_j"],
             mode="markers+text",
             name=tipo,
-            marker=go.scattermapbox.Marker(
+            marker=dict(
                 size=20,
                 color=color,
                 opacity=0.90,
@@ -149,7 +149,7 @@ def _mapa_convenios(df: pd.DataFrame) -> go.Figure:
     # zoom ~4.5 con centro entre continental y Galápagos para ver ambos
     fig.update_layout(
         title=dict(text="Mapa de Convenios Institucionales — Ecuador", x=0.5),
-        mapbox=dict(
+        map=dict(
             style="open-street-map",
             zoom=4.6,
             center={"lat": -1.8, "lon": -81.5},
@@ -1040,7 +1040,7 @@ def _df_cap_provincias(meses: list[str] | None = None) -> pd.DataFrame:
 def _mapa_calor_capacitaciones(df: pd.DataFrame) -> go.Figure:
     """Mapa de calor coroplético: incidencia de capacitaciones por provincia.
 
-    Usa Choroplethmapbox para colorear las provincias según el conteo,
+    Usa Choroplethmap para colorear las provincias según el conteo,
     con etiquetas numéricas sobre cada provincia.
     Similar a _mapa_convenios pero con escala de color continua.
     """
@@ -1062,7 +1062,7 @@ def _mapa_calor_capacitaciones(df: pd.DataFrame) -> go.Figure:
             df_map = df.copy()
             df_map["prov_key"] = df_map["provincia"].str.upper()
 
-            fig.add_trace(go.Choroplethmapbox(
+            fig.add_trace(go.Choroplethmap(
                 geojson=geojson,
                 locations=df_map["prov_key"],
                 z=df_map["Capacitaciones"],
@@ -1094,7 +1094,7 @@ def _mapa_calor_capacitaciones(df: pd.DataFrame) -> go.Figure:
         else:
             # Sin clave coincidente: dibujar bordes provinciales manualmente
             all_lons, all_lats = _trazas_provincias(geojson)
-            fig.add_trace(go.Scattermapbox(
+            fig.add_trace(go.Scattermap(
                 lon=all_lons, lat=all_lats,
                 mode="lines",
                 line=dict(width=1.2, color="#555555"),
@@ -1124,11 +1124,11 @@ def _mapa_calor_capacitaciones(df: pd.DataFrame) -> go.Figure:
                 int(22 + (v - v_min) / rango * 48)
                 for v in valores
             ]
-            fig.add_trace(go.Scattermapbox(
+            fig.add_trace(go.Scattermap(
                 lat=s_lats,
                 lon=s_lons,
                 mode="markers+text",
-                marker=go.scattermapbox.Marker(
+                marker=dict(
                     size=tamanios,
                     color=COLOR_SECUNDARIO,
                     opacity=0.85,
@@ -1147,7 +1147,7 @@ def _mapa_calor_capacitaciones(df: pd.DataFrame) -> go.Figure:
             text="Mapa de Calor — Incidencia de Capacitaciones por Provincia (2025)",
             x=0.5,
         ),
-        mapbox=dict(
+        map=dict(
             style="open-street-map",
             zoom=4.8,
             center={"lat": -2.0, "lon": -79.5},
