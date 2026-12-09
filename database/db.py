@@ -307,6 +307,36 @@ def insertar_reporte_capacitacion(con: _Conn, datos: dict[str, Any]) -> int:
     return row["id"]
 
 
+_CAMPOS_EDITABLES_REPORTE = {
+    "institucion_invitada", "tipo_institucion", "contacto_nombre",
+    "contacto_celular", "tema", "capacitadores", "publico_objetivo",
+    "publico_objetivo_capacitado", "descripcion", "observaciones", "adjuntos",
+    "elaborado_por", "revisado_por", "num_personas_capacitadas",
+    "encuestas_realizadas",
+}
+
+
+def actualizar_reporte_capacitacion(
+    con: _Conn, reporte_id: int, oficina: str, cambios: dict[str, Any]
+) -> int:
+    """
+    Actualiza campos de un reporte de capacitación ya registrado.
+    Solo permite campos de la lista blanca y solo reportes de la oficina indicada.
+    Devuelve el número de filas modificadas (0 o 1).
+    """
+    invalidos = set(cambios) - _CAMPOS_EDITABLES_REPORTE
+    if invalidos:
+        raise ValueError(f"Campos no editables: {', '.join(sorted(invalidos))}")
+    if not cambios:
+        return 0
+    sets = ", ".join(f"{campo} = %s" for campo in cambios)
+    cur = con.execute(
+        f"UPDATE reportes_capacitacion SET {sets} WHERE id = %s AND oficina = %s",
+        [*cambios.values(), reporte_id, oficina],
+    )
+    return cur.rowcount
+
+
 def consultar_reportes_capacitacion(
     con: _Conn,
     oficina: str | None = None,

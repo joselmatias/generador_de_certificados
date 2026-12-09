@@ -21,6 +21,7 @@ from database.db import (
     obtener_siguiente_numero_reporte,
     insertar_reporte_capacitacion,
     consultar_reportes_capacitacion,
+    actualizar_reporte_capacitacion,
     obtener_siguiente_numero_asamblea,
     insertar_asamblea_productiva,
     consultar_asambleas_productivas,
@@ -675,8 +676,144 @@ def _tab_reporte_capacitacion(oficina_id: str, oficina_nombre: str) -> None:
             }),
             use_container_width=True, hide_index=True,
         )
+        _editor_reporte_capacitacion(reportes, oficina_id)
     else:
         st.info("Aún no hay reportes registrados para esta oficina.")
+
+
+def _pdf_desde_registro_capacitacion(r: dict, cfg: dict) -> bytes:
+    """Reconstruye el PDF DRAC de una capacitación a partir de lo guardado en la base."""
+    capacitadores = _lista_desde_json_texto(r.get("capacitadores"))
+    return generar_reporte_drac(
+        numero_reporte=int(r["numero_reporte"]),
+        year_reporte=int(r["year_reporte"]),
+        fecha_reporte=str(r["fecha_reporte"]),
+        tipo_evento=r["tipo_evento"],
+        institucion_invitada=r["institucion_invitada"],
+        fecha_evento=str(r["fecha_evento"]),
+        hora_inicio=r.get("hora_inicio") or "",
+        hora_fin=r.get("hora_fin") or "",
+        modalidad=r["modalidad"],
+        tema=r["tema"],
+        capacitadores="\n".join(f"• {c}" for c in capacitadores),
+        publico_objetivo=r["publico_objetivo"],
+        descripcion=r["descripcion"],
+        observaciones=r.get("observaciones") or "",
+        adjuntos=r.get("adjuntos") or "",
+        elaborado_por=r["elaborado_por"],
+        revisado_por=r["revisado_por"],
+        fecha_elaboracion=str(r["fecha_reporte"]),
+        lineas_institucion=cfg["lineas_institucion"],
+        area_elaborado=cfg["area_elaborado"],
+        num_personas_capacitadas=int(r.get("num_personas_capacitadas") or 0),
+        tipo_institucion=r.get("tipo_institucion") or "",
+        provincia=r.get("provincia") or "",
+        canton=r.get("canton") or "",
+        publico_objetivo_capacitado=r.get("publico_objetivo_capacitado") or "",
+    )
+
+
+def _editor_reporte_capacitacion(reportes: list, oficina_id: str) -> None:
+    """Permite corregir un reporte ya guardado y volver a descargar su PDF."""
+    st.divider()
+    st.subheader("✏️ Corregir un reporte y volver a descargar el PDF")
+    st.caption(
+        "Los cambios se guardan en la base de datos y el PDF se genera de nuevo "
+        "con los datos corregidos. El número, la fecha y el tipo de evento no cambian."
+    )
+    cfg = _cfg_oficina(oficina_id)
+    por_etiqueta: dict[str, dict] = {}
+    for rep in reportes:
+        d = dict(rep)
+        etiqueta = (
+            f"DRAC-{int(d['numero_reporte']):03d}-{d['year_reporte']} · "
+            f"{str(d['tema'])[:70]}"
+        )
+        por_etiqueta[etiqueta] = d
+    sel = st.selectbox("Reporte a corregir", list(por_etiqueta), key="rep_edit_sel")
+    r = por_etiqueta[sel]
+    rid = r["id"]
+
+    with st.form(f"rep_edit_form_{rid}"):
+        institucion = st.text_input("Institución capacitada", r["institucion_invitada"] or "")
+        tema = st.text_area("Tema", r["tema"] or "", height=80)
+        caps = st.text_area(
+            "Capacitadores (uno por línea)",
+            "\n".join(_lista_desde_json_texto(r.get("capacitadores"))),
+        )
+        publico = st.text_input("Público objetivo", r["publico_objetivo"] or "")
+        descripcion = st.text_area("Descripción", r["descripcion"] or "", height=200)
+        observaciones = st.text_area("Observaciones", r.get("observaciones") or "", height=70)
+        adjuntos = st.text_area("Adjuntos (medios de verificación)", r.get("adjuntos") or "", height=120)
+        c1, c2 = st.columns(2)
+        elaborado = c1.text_input("Elaborado por", r["elaborado_por"] or "")
+        revisado = c2.text_input("Revisado y aprobado por", r["revisado_por"] or "")
+        c3, c4, c5 = st.columns(3)
+        personas = c3.number_input(
+            "N.° de personas capacitadas", min_value=0, step=1,
+            value=int(r.get("num_personas_capacitadas") or 0),
+        )
+        encuestas = c4.number_input(
+            "Encuestas realizadas", min_value=0, step=1,
+            value=int(r.get("encuestas_realizadas") or 0),
+        )
+        contacto = c5.text_input("Contacto (nombre)", r.get("contacto_nombre") or "")
+        guardar = st.form_submit_button("💾 Guardar cambios y generar PDF", use_container_width=True)
+
+    if guardar:
+        caps_lista = [c.strip() for c in caps.splitlines() if c.strip()]
+        # Campos obligatorios para que el PDF sea válido
+        if not all([institucion.strip(), tema.strip(), descripcion.strip(),
+                    publico.strip(), elaborado.strip(), revisado.strip(), caps_lista]):
+            st.error("Institución, tema, capacitadores, público objetivo, descripción, "
+                     "elaborado por y revisado por no pueden quedar vacíos.")
+            return
+        nuevos = {
+            "institucion_invitada": institucion.strip(),
+            "tema": tema.strip(),
+            "capacitadores": json.dumps(caps_lista, ensure_ascii=False),
+            "publico_objetivo": publico.strip(),
+            "descripcion": descripcion.strip(),
+            "observaciones": observaciones.strip(),
+            "adjuntos": adjuntos.strip(),
+            "elaborado_por": elaborado.strip(),
+            "revisado_por": revisado.strip(),
+            "num_personas_capacitadas": int(personas),
+            "encuestas_realizadas": int(encuestas),
+            "contacto_nombre": contacto.strip().strip("|").strip(),
+        }
+        with get_connection() as con:
+            actualizar_reporte_capacitacion(con, rid, oficina_id, nuevos)
+            fila = con.execute(
+                "SELECT * FROM reportes_capacitacion WHERE id = %s", (rid,)
+            ).fetchone()
+        actualizado = dict(fila)
+        st.session_state["rep_edit_pdf"] = {
+            "bytes": _pdf_desde_registro_capacitacion(actualizado, cfg),
+            "nombre": f"DRAC-{int(actualizado['numero_reporte']):03d}-{actualizado['year_reporte']}.pdf",
+            "id": rid,
+        }
+        st.success("✅ Reporte actualizado en la base de datos.")
+
+    info = st.session_state.get("rep_edit_pdf")
+    if info and info.get("id") != rid:
+        info = None  # el PDF guardado es de otro reporte
+    if info:
+        st.download_button(
+            f"📥 Descargar {info['nombre']} (corregido)",
+            data=info["bytes"], file_name=info["nombre"],
+            mime="application/pdf", use_container_width=True,
+            key="rep_edit_dl",
+        )
+    else:
+        # Descarga directa del PDF tal como está guardado, sin editar
+        if st.button("📄 Generar PDF sin cambios", key=f"rep_edit_nochange_{rid}"):
+            st.session_state["rep_edit_pdf"] = {
+                "bytes": _pdf_desde_registro_capacitacion(r, cfg),
+                "nombre": f"DRAC-{int(r['numero_reporte']):03d}-{r['year_reporte']}.pdf",
+                "id": rid,
+            }
+            st.rerun()
 
 
 # ---------------------------------------------------------------------------
