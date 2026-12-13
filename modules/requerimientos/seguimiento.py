@@ -156,11 +156,16 @@ def _mostrar_editor(caso: dict, acceso: dict) -> None:
     )
 
 
-def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None = None) -> None:
+def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None = None, estudios: list[str] | None = None) -> None:
     caso_id = caso.get("id")
     with st.form(clave):
         izquierda, derecha = st.columns(2)
-        estudio = izquierda.text_input("Estudio", caso.get("estudio", ""))
+        if estudios:
+            estudio_actual = caso.get("estudio")
+            indice = estudios.index(estudio_actual) if estudio_actual in estudios else None
+            estudio = izquierda.selectbox("Estudio", estudios, index=indice, placeholder="Selecciona un estudio")
+        else:
+            estudio = izquierda.text_input("Estudio", caso.get("estudio", ""))
         oficio = derecha.text_input("Número de oficio", caso.get("numero_oficio") or "")
         destinatario = izquierda.text_input("Destinatario", caso.get("destinatario", ""))
         oficina = acceso["oficina"]
@@ -201,7 +206,7 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
         )
     if not guardar:
         return
-    if not estudio.strip() or not destinatario.strip():
+    if not (estudio or "").strip() or not destinatario.strip():
         st.error("Ingresa el estudio y el destinatario.")
         return
     if (hora_notificacion or estado == NOTIFICADO) and fecha_notificacion is None:
@@ -214,7 +219,7 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
         st.error("El nuevo vencimiento corresponde a una prórroga concedida. Ajusta la prórroga o borra la fecha.")
         return
     datos = {
-        "estudio": estudio.strip(), "numero_oficio": oficio.strip().upper() or None,
+        "estudio": (estudio or "").strip(), "numero_oficio": oficio.strip().upper() or None,
         "destinatario": destinatario.strip(), "oficina": oficina, "estado": estado,
         "fecha_notificacion": fecha_notificacion, "hora_notificacion": hora_notificacion,
         "respuesta": respuesta.strip(), "observacion": observacion.strip(), "insistencia": insistencia.strip(),
@@ -335,7 +340,10 @@ def mostrar_seguimiento_requerimientos() -> None:
             _mostrar_carga(acceso, hoy)
         elif vista == "Nuevo requerimiento":
             contador = st.session_state.setdefault("requerimientos_formulario_nuevo", 0)
-            _formulario({}, acceso, f"requerimientos_nuevo_{oficina}_{contador}")
+            with get_connection() as con:
+                casos_existentes = listar_requerimientos(con, oficina=oficina, es_master=es_master)
+            estudios_existentes = sorted({c["estudio"] for c in casos_existentes})
+            _formulario({}, acceso, f"requerimientos_nuevo_{oficina}_{contador}", estudios=estudios_existentes or None)
         else:
             with get_connection() as con:
                 casos = listar_requerimientos(con, oficina=oficina, es_master=es_master)
