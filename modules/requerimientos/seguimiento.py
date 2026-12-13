@@ -160,39 +160,43 @@ def _mostrar_editor(caso: dict, acceso: dict) -> None:
 
 def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str], oficios: list[str] | None) -> None:
     """Formulario de creación sin st.form para permitir cálculo dinámico de vencimiento."""
-    izquierda, derecha = st.columns(2)
+    c1, c2 = st.columns(2)
     estudio_actual = caso.get("estudio")
     indice = estudios.index(estudio_actual) if estudio_actual in estudios else None
-    estudio = izquierda.selectbox(
+    estudio = c1.selectbox(
         "Estudio", estudios, index=indice, placeholder="Selecciona un estudio", key=f"{clave}_est",
     )
-    oficio = derecha.text_input("Número de oficio", caso.get("numero_oficio") or "", key=f"{clave}_ofc")
-    destinatario = izquierda.text_input("Destinatario", caso.get("destinatario", ""), key=f"{clave}_dest")
+    oficio = c2.text_input("Número de oficio", caso.get("numero_oficio") or "", key=f"{clave}_ofc")
+
+    c3, c4 = st.columns(2)
+    destinatario = c3.text_input("Destinatario", caso.get("destinatario", ""), key=f"{clave}_dest")
     oficina = acceso["oficina"]
     if acceso["es_master"]:
         oficinas = [None, *OFICINAS]
-        oficina = derecha.selectbox(
+        oficina = c4.selectbox(
             "Oficina asignada", oficinas, index=0, format_func=_nombre_oficina, key=f"{clave}_ofi",
         )
+
+    c5, c6 = st.columns(2)
     estados = list(ESTADOS)
-    estado = izquierda.selectbox(
+    estado = c5.selectbox(
         "Estado", estados, index=0, format_func=ESTADOS.__getitem__, key=f"{clave}_edo",
     )
-    fecha_notificacion = derecha.date_input(
+    fecha_notificacion = c6.date_input(
         "Fecha de notificación", None, format="DD/MM/YYYY", key=f"{clave}_fn",
     )
-    hora_notificacion = derecha.time_input(
-        "Hora de notificación", None, step=60, key=f"{clave}_hn",
-    )
-    dias_plazo = izquierda.number_input(
+
+    c7, c8 = st.columns(2)
+    dias_plazo = c7.number_input(
         "Días de plazo (laborables)", min_value=1, step=1, value=None, key=f"{clave}_dp",
     )
     if fecha_notificacion and dias_plazo:
         venc_calculado = sumar_dias_laborables(fecha_notificacion, int(dias_plazo))
-        derecha.success(f"Vencimiento original: **{venc_calculado.strftime('%d/%m/%Y')}**")
+        c8.success(f"Vencimiento original: **{venc_calculado.strftime('%d/%m/%Y')}**")
     else:
-        derecha.caption("El vencimiento se calculará con la fecha de notificación + días de plazo hábiles.")
-    insistencia = izquierda.text_input(
+        c8.caption("El vencimiento se calculará con la fecha de notificación + días de plazo hábiles.")
+
+    insistencia = st.text_input(
         "Oficio o referencia de insistencia", caso.get("insistencia", ""), key=f"{clave}_ins",
     )
     prorroga_si = st.checkbox("¿Se solicitó prórroga?", key=f"{clave}_psi")
@@ -216,7 +220,7 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
     if not (destinatario or "").strip():
         st.error("Ingresa el destinatario.")
         return
-    if (hora_notificacion or estado == NOTIFICADO) and fecha_notificacion is None:
+    if estado == NOTIFICADO and fecha_notificacion is None:
         st.error("Ingresa la fecha de notificación.")
         return
     if prorroga_si and not oficio_prorroga and oficios:
@@ -228,7 +232,7 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
     datos = {
         "estudio": estudio.strip(), "numero_oficio": oficio.strip().upper() or None,
         "destinatario": destinatario.strip(), "oficina": oficina, "estado": estado,
-        "fecha_notificacion": fecha_notificacion, "hora_notificacion": hora_notificacion,
+        "fecha_notificacion": fecha_notificacion, "hora_notificacion": None,
         "respuesta": (respuesta or "").strip(), "observacion": (observacion or "").strip(),
         "insistencia": (insistencia or "").strip(),
         "prorroga": SOLICITADA if prorroga_si else SIN_PRORROGA,
