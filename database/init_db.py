@@ -545,6 +545,14 @@ def init_db() -> None:
                 cur.execute(_DDL_CONGRESO_CHECKLIST_RESPONSABLES)
                 cur.execute(_DDL_CONGRESO_CHECKLIST_HISTORIAL)
                 cur.execute(DDL_REQUERIMIENTOS)
+                cur.execute(
+                    "ALTER TABLE requerimientos_informacion "
+                    "ADD COLUMN IF NOT EXISTS dias_plazo INTEGER"
+                )
+                cur.execute(
+                    "ALTER TABLE requerimientos_informacion "
+                    "ADD COLUMN IF NOT EXISTS oficio_prorroga TEXT"
+                )
                 cur.execute(_DDL_PROYECTOS_VINCULACION)
                 cur.execute(
                     "ALTER TABLE proyectos_vinculacion ALTER COLUMN fecha_fin DROP NOT NULL"

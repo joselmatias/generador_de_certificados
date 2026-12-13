@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS requerimientos_informacion (
     ),
     vencimiento_original DATE,
     vencimiento_prorroga DATE CHECK (vencimiento_prorroga IS NULL OR prorroga = 'concedida'),
+    dias_plazo INTEGER CHECK (dias_plazo IS NULL OR dias_plazo > 0),
+    oficio_prorroga TEXT,
     hoja_origen TEXT,
     fila_origen INTEGER,
     datos_origen JSONB,
@@ -74,6 +76,7 @@ _EDITABLES = (
     "estudio", "numero_oficio", "destinatario", "oficina", "estado",
     "fecha_notificacion", "hora_notificacion", "respuesta", "observacion", "insistencia",
     "prorroga", "dias_prorroga", "vencimiento_original", "vencimiento_prorroga",
+    "dias_plazo", "oficio_prorroga",
 )
 _ORIGEN = ("hoja_origen", "fila_origen", "datos_origen")
 
@@ -176,7 +179,7 @@ def guardar_requerimiento(
 ) -> bool:
     if not actor:
         raise ValueError("Selecciona un responsable para guardar el cambio.")
-    datos = {campo: datos[campo] for campo in _EDITABLES}
+    datos = {campo: datos.get(campo) for campo in _EDITABLES}
     if not es_master:
         datos["oficina"] = oficina
     try:
