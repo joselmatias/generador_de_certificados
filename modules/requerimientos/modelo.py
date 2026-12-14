@@ -101,3 +101,26 @@ def sumar_dias_laborables(fecha: date, dias: int) -> date:
         if actual.weekday() < 5 and actual not in festivos:
             contados += 1
     return actual
+
+
+def fase_actual(caso: dict) -> str:
+    """Fase en el flujo derivada de estado + prorroga + campos de trazabilidad."""
+    estado   = caso.get("estado", "")
+    prorroga = caso.get("prorroga", SIN_PRORROGA)
+    if estado == INFORMACION_ENTREGADA:
+        return "✅ Completado"
+    if prorroga == SOLICITADA:
+        return "⚖️ Prórroga solicitada"
+    if prorroga == CONCEDIDA:
+        return "⏳ Prórroga concedida"
+    if prorroga == NEGADA:
+        return "❌ Prórroga negada"
+    if caso.get("insistencia", "").strip():
+        return "🔁 En insistencia"
+    if caso.get("respuesta", "").strip() or caso.get("oficio_respuesta_oe", "").strip():
+        return "🔍 Respuesta recibida"
+    if estado == NOTIFICADO:
+        return "📤 Notificado"
+    if estado == DIRECCION_INCORRECTA:
+        return "⚠️ Dir. incorrecta"
+    return "📋 En proceso"
