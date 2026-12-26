@@ -49,14 +49,29 @@ def _nombre_caso(caso: dict) -> str:
     return f"{caso['estudio']} · {caso['numero_oficio'] or 'Sin número'} · {caso['destinatario']}"
 
 
-def _selector_oficio(contenedor, campo: str, opciones: list[str], actual: str | None = None, clave: str | None = None) -> str | None:
-    """Selector opcional limitado a los oficios SCE del mismo caso."""
-    opciones = oficios_del_caso(actual, *opciones)
+def _destinatarios(casos: list[dict]) -> dict[str, str]:
+    """Destinatario de cada oficio SCE registrado, en orden de oficio."""
+    return {
+        caso["numero_oficio"].strip().upper(): caso["destinatario"]
+        for caso in sorted(casos, key=lambda caso: caso["numero_oficio"] or "") if caso["numero_oficio"]
+    }
+
+
+def _selector_oficio(
+    contenedor, campo: str, opciones: list[str], actual: str | None = None, clave: str | None = None,
+    destinatarios: dict[str, str] | None = None,
+) -> str | None:
+    """Selector opcional de oficios SCE: primero los del caso y luego los de `destinatarios`."""
+    destinatarios = destinatarios or {}
+    opciones = oficios_del_caso(actual, *opciones, *destinatarios)
     if clave and st.session_state.get(clave) not in opciones:
         # El oficio elegido se editó o se borró en otro campo del formulario.
         st.session_state[clave] = None
     return contenedor.selectbox(
         _ETIQUETAS[campo], opciones, index=opciones.index(actual) if actual in opciones else None,
+        format_func=lambda oficio: (
+            f"{oficio} · {destinatarios.get(oficio, 'Este requerimiento')}" if destinatarios else oficio
+        ),
         placeholder="Selecciona el oficio" if opciones else "Registra primero un oficio SCE",
         key=clave,
     )
@@ -166,10 +181,10 @@ def _mostrar_seguimiento(casos: list[dict], hoy: date, acceso: dict) -> None:
     )
     if caso_id is not None:
         oficios_ref = sorted(c["numero_oficio"] for c in casos if c["numero_oficio"])
-        _mostrar_editor(por_id[caso_id], acceso, oficios=oficios_ref or None)
+        _mostrar_editor(por_id[caso_id], acceso, oficios=oficios_ref or None, destinatarios=_destinatarios(casos))
 
 
-def _mostrar_editor(caso: dict, acceso: dict, *, oficios: list[str] | None = None) -> None:
+def _mostrar_editor(caso: dict, acceso: dict, *, oficios: list[str] | None = None, destinatarios: dict[str, str] | None = None) -> None:
     llave = f"requerimientos_edicion_{acceso['oficina']}"
     editor = st.session_state.get(llave)
     if editor is None or editor["caso"]["id"] != caso["id"]:
@@ -194,11 +209,11 @@ def _mostrar_editor(caso: dict, acceso: dict, *, oficios: list[str] | None = Non
             )
     _formulario(
         editor["caso"], acceso, f"{llave}_{caso['id']}_{editor['version_formulario']}",
-        llave_editor=llave, oficios=oficios,
+        llave_editor=llave, oficios=oficios, destinatarios=destinatarios,
     )
 
 
-def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str], oficios: list[str] | None) -> None:
+def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str], oficios: list[str] | None, destinatarios: dict[str, str] | None = None) -> None:
     """Formulario de creación sin st.form para permitir cálculo dinámico de vencimiento."""
     # ── Fase 1: Oficio Inicial SCE ─────────────────────────────────
     st.markdown("**📤 Oficio Inicial — SCE**")
@@ -247,7 +262,7 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
                 oficio, st.session_state.get(f"{clave}_ins"),
                 st.session_state.get(f"{clave}_op") if st.session_state.get(f"{clave}_psi") else None,
             ),
-            clave=f"{clave}_ores",
+            clave=f"{clave}_ores", destinatarios=destinatarios,
         )
         oficio_respuesta_oe = r2.text_input(
             "Nro. oficio respuesta OE", caso.get("oficio_respuesta_oe", ""), key=f"{clave}_oroe",
@@ -264,7 +279,7 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
             oficios_del_caso(
                 oficio, st.session_state.get(f"{clave}_op") if st.session_state.get(f"{clave}_psi") else None,
             ),
-            clave=f"{clave}_onr",
+            clave=f"{clave}_onr", destinatarios=destinatarios,
         )
         insistencia = _selector_oficio_nuevo(i2, "Oficio SCE de insistencia", oficios, clave=f"{clave}_ins")
         i3, i4 = st.columns(2)
@@ -351,10 +366,10 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
     st.rerun()
 
 
-def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None = None, estudios: list[str] | None = None, oficios: list[str] | None = None) -> None:
+def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None = None, estudios: list[str] | None = None, oficios: list[str] | None = None, destinatarios: dict[str, str] | None = None) -> None:
     caso_id = caso.get("id")
     if caso_id is None and estudios is not None:
-        _formulario_nuevo(caso, acceso, clave, estudios, oficios)
+        _formulario_nuevo(caso, acceso, clave, estudios, oficios, destinatarios)
         return
     oficios_caso = oficios_del_caso(
         caso.get("numero_oficio"), caso.get("insistencia"), caso.get("oficio_prorroga"),
@@ -400,6 +415,7 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
             r1, r2 = st.columns(2)
             oficio_respondido = _selector_oficio(
                 r1, "oficio_respondido", oficios_caso, caso.get("oficio_respondido"),
+                destinatarios=destinatarios,
             )
             oficio_respuesta_oe = r2.text_input("Nro. oficio respuesta OE", caso.get("oficio_respuesta_oe") or "")
             respuesta = st.text_area("Contenido de la respuesta", caso.get("respuesta", ""))
@@ -409,6 +425,7 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
             i1, i2 = st.columns(2)
             oficio_no_respondido = _selector_oficio(
                 i1, "oficio_no_respondido", oficios_caso, caso.get("oficio_no_respondido"),
+                destinatarios=destinatarios,
             )
             insistencia = _selector_oficio_nuevo(
                 i2, "Oficio SCE de insistencia", oficios, caso.get("insistencia"),
@@ -621,6 +638,7 @@ def mostrar_seguimiento_requerimientos() -> None:
                 {}, acceso, f"requerimientos_nuevo_{oficina}_{contador}",
                 estudios=estudios_existentes or None,
                 oficios=oficios_existentes if oficios_existentes else None,
+                destinatarios=_destinatarios(casos_existentes),
             )
         else:
             with get_connection() as con:
