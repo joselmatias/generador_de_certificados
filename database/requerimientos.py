@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS requerimientos_informacion (
     oficio_prorroga TEXT,
     oficio_respuesta_oe TEXT NOT NULL DEFAULT '',
     oficio_solicitud_prorroga_oe TEXT NOT NULL DEFAULT '',
+    oficio_respondido TEXT,
+    oficio_no_respondido TEXT,
+    fecha_insistencia DATE,
+    dias_insistencia INTEGER CHECK (dias_insistencia IS NULL OR dias_insistencia > 0),
+    vencimiento_insistencia DATE,
     hoja_origen TEXT,
     fila_origen INTEGER,
     datos_origen JSONB,
@@ -79,6 +84,8 @@ _EDITABLES = (
     "fecha_notificacion", "hora_notificacion", "respuesta", "observacion", "insistencia",
     "prorroga", "dias_prorroga", "vencimiento_original", "vencimiento_prorroga",
     "dias_plazo", "oficio_prorroga", "oficio_respuesta_oe", "oficio_solicitud_prorroga_oe",
+    "oficio_respondido", "oficio_no_respondido",
+    "fecha_insistencia", "dias_insistencia", "vencimiento_insistencia",
 )
 _ORIGEN = ("hoja_origen", "fila_origen", "datos_origen")
 

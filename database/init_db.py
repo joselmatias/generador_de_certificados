@@ -561,6 +561,15 @@ def init_db() -> None:
                     "ALTER TABLE requerimientos_informacion "
                     "ADD COLUMN IF NOT EXISTS oficio_solicitud_prorroga_oe TEXT NOT NULL DEFAULT ''"
                 )
+                cur.execute(
+                    "ALTER TABLE requerimientos_informacion "
+                    "ADD COLUMN IF NOT EXISTS oficio_respondido TEXT, "
+                    "ADD COLUMN IF NOT EXISTS oficio_no_respondido TEXT, "
+                    "ADD COLUMN IF NOT EXISTS fecha_insistencia DATE, "
+                    "ADD COLUMN IF NOT EXISTS dias_insistencia INTEGER "
+                    "CHECK (dias_insistencia IS NULL OR dias_insistencia > 0), "
+                    "ADD COLUMN IF NOT EXISTS vencimiento_insistencia DATE"
+                )
                 cur.execute(_DDL_PROYECTOS_VINCULACION)
                 cur.execute(
                     "ALTER TABLE proyectos_vinculacion ALTER COLUMN fecha_fin DROP NOT NULL"

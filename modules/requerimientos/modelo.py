@@ -30,9 +30,19 @@ ZONA_ECUADOR = ZoneInfo("America/Guayaquil")
 
 
 def vencimiento_vigente(caso: dict) -> date | None:
+    """Fecha que rige el caso; con prórroga e insistencia vale la más lejana."""
+    insistencia = caso.get("vencimiento_insistencia")
     if caso["prorroga"] == CONCEDIDA:
-        return caso.get("vencimiento_prorroga")
-    return caso.get("vencimiento_original")
+        prorroga = caso.get("vencimiento_prorroga")
+        return max(prorroga, insistencia) if prorroga and insistencia else prorroga
+    return insistencia or caso.get("vencimiento_original")
+
+
+def oficios_del_caso(*oficios: str | None) -> list[str]:
+    """Oficios SCE de un mismo caso, normalizados, sin vacíos ni repetidos."""
+    return list(dict.fromkeys(
+        numero for oficio in oficios if (numero := (oficio or "").strip().upper())
+    ))
 
 
 def indicador_vencimiento(caso: dict, hoy: date) -> str:
@@ -68,20 +78,44 @@ def _pascua(year: int) -> date:
     return date(year, mes, dia + 1)
 
 
+def _trasladar(feriado: date) -> date:
+    """Día de descanso de un feriado aislado, según el art. 65 del Código del Trabajo."""
+    dias = {1: -1, 2: 2, 3: 1, 5: -1, 6: 1}  # martes, miércoles, jueves, sábado y domingo
+    return feriado + timedelta(days=dias.get(feriado.weekday(), 0))
+
+
+def _descanso_noviembre(year: int) -> tuple[date, date]:
+    """Difuntos e Independencia de Cuenca: los feriados continuos tienen reglas propias."""
+    dias = {
+        1: (1, 2),  # martes y miércoles: el miércoles pasa al lunes
+        2: (3, 4),  # miércoles y jueves: el miércoles pasa al viernes
+        4: (1, 2),  # viernes y sábado: el sábado pasa al jueves
+        5: (1, 4),  # sábado y domingo: pasan al viernes y al lunes
+        6: (3, 4),  # domingo y lunes: el domingo pasa al martes
+    }.get(date(year, 11, 2).weekday(), (2, 3))
+    return date(year, 11, dias[0]), date(year, 11, dias[1])
+
+
 def _festivos_ecuador(year: int) -> frozenset[date]:
+    """Días de descanso nacionales, con traslados.
+
+    Base: LOSEP, disposición general cuarta, y ley reformatoria del Registro
+    Oficial Suplemento 906 (20-dic-2016). No incluye feriados locales ni
+    suspensiones de jornada dispuestas por decreto.
+    """
     pascua = _pascua(year)
     return frozenset({
+        # Año Nuevo, Carnaval, Viernes Santo y Navidad no se trasladan.
         date(year, 1, 1),
         pascua - timedelta(days=48),
         pascua - timedelta(days=47),
         pascua - timedelta(days=2),
-        date(year, 5, 1),
-        date(year, 5, 24),
-        date(year, 8, 10),
-        date(year, 10, 9),
-        date(year, 11, 2),
-        date(year, 11, 3),
         date(year, 12, 25),
+        _trasladar(date(year, 5, 1)),
+        _trasladar(date(year, 5, 24)),
+        _trasladar(date(year, 8, 10)),
+        _trasladar(date(year, 10, 9)),
+        *_descanso_noviembre(year),
     })
 
 
@@ -101,6 +135,18 @@ def sumar_dias_laborables(fecha: date, dias: int) -> date:
         if actual.weekday() < 5 and actual not in festivos:
             contados += 1
     return actual
+
+
+def resolver_vencimiento_insistencia(
+    fecha: date | None, dias: int | None, ingresado: date | None, anterior: dict,
+) -> date | None:
+    """Calcula el vencimiento y respeta una fecha corregida a mano."""
+    if not fecha or not dias:
+        return ingresado
+    plazo_cambio = (fecha, dias) != (anterior.get("fecha_insistencia"), anterior.get("dias_insistencia"))
+    if ingresado is None or (plazo_cambio and ingresado == anterior.get("vencimiento_insistencia")):
+        return sumar_dias_laborables(fecha, dias)
+    return ingresado
 
 
 def fase_actual(caso: dict) -> str:

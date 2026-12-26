@@ -161,9 +161,11 @@ def exportar_excel(casos: list[dict], hoy: date, oficinas: dict[str, str]) -> by
         "Oficio", "Destinatario", "Fecha de notificación", "Hora de notificación",
         "Respuesta", "Observación", "Estado", "Oficina", "Prórroga", "Días de prórroga",
         "Vencimiento original", "Nuevo vencimiento verificado", "Vencimiento vigente",
-        "Indicador", "Insistencia", "Estudio",
+        "Indicador", "Insistencia", "Estudio", "Oficio SCE que el OE responde",
+        "Oficio SCE no respondido o incompleto", "Notificación de la insistencia",
+        "Días de plazo de la insistencia", "Vencimiento de la insistencia",
     )
-    anchos = (25, 42, 20, 20, 49, 62, 42, 19, 18, 20, 20, 30, 22, 37, 23, 25)
+    anchos = (25, 42, 20, 20, 49, 62, 42, 19, 18, 20, 20, 30, 22, 37, 23, 25, 30, 38, 30, 32, 30)
     hojas = {}
     for caso in casos:
         estudio = caso["estudio"]
@@ -184,7 +186,9 @@ def exportar_excel(casos: list[dict], hoy: date, oficinas: dict[str, str]) -> by
             caso["observacion"], ESTADOS[caso["estado"]], oficinas.get(caso.get("oficina"), "Sin asignar"),
             PRORROGAS[caso["prorroga"]], caso["dias_prorroga"], caso["vencimiento_original"],
             caso["vencimiento_prorroga"], vencimiento_vigente(caso), indicador_vencimiento(caso, hoy),
-            caso["insistencia"], estudio,
+            caso["insistencia"], estudio, caso.get("oficio_respondido"),
+            caso.get("oficio_no_respondido"), caso.get("fecha_insistencia"),
+            caso.get("dias_insistencia"), caso.get("vencimiento_insistencia"),
         ))
         for celda in hoja[hoja.max_row]:
             if isinstance(celda.value, str):

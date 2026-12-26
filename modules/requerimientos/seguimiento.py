@@ -19,8 +19,8 @@ from modules.congresos.seguimiento import OFICINAS, seleccionar_responsable_segu
 from modules.requerimientos.excel import analizar_excel, exportar_excel
 from modules.requerimientos.modelo import (
     CONCEDIDA, EN_PROCESO, ESTADOS, INFORMACION_ENTREGADA, NEGADA, NOTIFICADO, PRORROGAS, SIN_PRORROGA,
-    SOLICITADA, ZONA_ECUADOR, fase_actual, fecha_ecuador, indicador_vencimiento, sumar_dias_laborables,
-    vencimiento_vigente,
+    SOLICITADA, ZONA_ECUADOR, fase_actual, fecha_ecuador, indicador_vencimiento, oficios_del_caso,
+    resolver_vencimiento_insistencia, sumar_dias_laborables, vencimiento_vigente,
 )
 
 
@@ -33,6 +33,11 @@ _ETIQUETAS = {
     "dias_plazo": "Días de plazo", "oficio_prorroga": "Oficio relacionado (prórroga)",
     "oficio_respuesta_oe": "Oficio respuesta OE",
     "oficio_solicitud_prorroga_oe": "Oficio solicitud prórroga OE",
+    "oficio_respondido": "Oficio SCE que el OE responde",
+    "oficio_no_respondido": "Oficio SCE que el OE no respondió o respondió incompleto",
+    "fecha_insistencia": "Notificación de la insistencia",
+    "dias_insistencia": "Días de plazo de la insistencia",
+    "vencimiento_insistencia": "Vencimiento de la insistencia",
 }
 
 
@@ -42,6 +47,38 @@ def _nombre_oficina(oficina: str | None) -> str:
 
 def _nombre_caso(caso: dict) -> str:
     return f"{caso['estudio']} · {caso['numero_oficio'] or 'Sin número'} · {caso['destinatario']}"
+
+
+def _selector_oficio(contenedor, campo: str, opciones: list[str], actual: str | None = None, clave: str | None = None) -> str | None:
+    """Selector opcional limitado a los oficios SCE del mismo caso."""
+    opciones = oficios_del_caso(actual, *opciones)
+    if clave and st.session_state.get(clave) not in opciones:
+        # El oficio elegido se editó o se borró en otro campo del formulario.
+        st.session_state[clave] = None
+    return contenedor.selectbox(
+        _ETIQUETAS[campo], opciones, index=opciones.index(actual) if actual in opciones else None,
+        placeholder="Selecciona el oficio" if opciones else "Registra primero un oficio SCE",
+        key=clave,
+    )
+
+
+def _selector_oficio_nuevo(contenedor, etiqueta: str, oficios: list[str] | None, actual: str | None = None, clave: str | None = None) -> str:
+    """Selector de oficios SCE que también acepta un número todavía no registrado."""
+    opciones = oficios_del_caso(actual, *(oficios or []))
+    actual = (actual or "").strip().upper()
+    elegido = contenedor.selectbox(
+        etiqueta, opciones, index=opciones.index(actual) if actual else None,
+        placeholder="Selecciona o escribe el oficio", accept_new_options=True, key=clave,
+    )
+    return (elegido or "").strip().upper()
+
+
+def _error_insistencia(insistencia: str, oficio_no_respondido: str | None, fecha, dias, vencimiento) -> str | None:
+    if not insistencia and (fecha or dias or vencimiento):
+        return "Ingresa el oficio de insistencia o borra su fecha, sus días de plazo y su vencimiento."
+    if insistencia and insistencia == oficio_no_respondido:
+        return "El oficio de insistencia debe ser distinto del oficio que el OE no respondió."
+    return None
 
 
 def _mostrar_tabla(casos: list[dict], hoy: date) -> None:
@@ -203,7 +240,16 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
         _oficio_ref = (oficio or "").strip().upper()
         if _oficio_ref:
             st.caption(f"Oficio SCE de referencia: **{_oficio_ref}**")
-        oficio_respuesta_oe = st.text_input(
+        r1, r2 = st.columns(2)
+        oficio_respondido = _selector_oficio(
+            r1, "oficio_respondido",
+            oficios_del_caso(
+                oficio, st.session_state.get(f"{clave}_ins"),
+                st.session_state.get(f"{clave}_op") if st.session_state.get(f"{clave}_psi") else None,
+            ),
+            clave=f"{clave}_ores",
+        )
+        oficio_respuesta_oe = r2.text_input(
             "Nro. oficio respuesta OE", caso.get("oficio_respuesta_oe", ""), key=f"{clave}_oroe",
         )
         respuesta = st.text_area(
@@ -212,16 +258,27 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
 
     # ── Fase 3: Insistencia SCE ─────────────────────────────────
     with st.expander("📤 Insistencia — SCE"):
-        if oficios:
-            insistencia = st.selectbox(
-                "Oficio SCE de insistencia", oficios, index=None,
-                placeholder="Selecciona el oficio de insistencia",
-                key=f"{clave}_ins",
-            )
+        i1, i2 = st.columns(2)
+        oficio_no_respondido = _selector_oficio(
+            i1, "oficio_no_respondido",
+            oficios_del_caso(
+                oficio, st.session_state.get(f"{clave}_op") if st.session_state.get(f"{clave}_psi") else None,
+            ),
+            clave=f"{clave}_onr",
+        )
+        insistencia = _selector_oficio_nuevo(i2, "Oficio SCE de insistencia", oficios, clave=f"{clave}_ins")
+        i3, i4 = st.columns(2)
+        fecha_insistencia = i3.date_input(
+            "Notificación de la insistencia", None, format="DD/MM/YYYY", key=f"{clave}_fi",
+        )
+        dias_insistencia = i4.number_input(
+            "Días de plazo de la insistencia (laborables)", min_value=1, step=1, value=None, key=f"{clave}_di",
+        )
+        vencimiento_insistencia = resolver_vencimiento_insistencia(fecha_insistencia, dias_insistencia, None, {})
+        if vencimiento_insistencia:
+            st.success(f"Vencimiento de la insistencia: **{vencimiento_insistencia:%d/%m/%Y}**")
         else:
-            insistencia = st.text_input(
-                "Nro. oficio de insistencia SCE", caso.get("insistencia", ""), key=f"{clave}_ins",
-            )
+            st.caption("El nuevo vencimiento se calculará con la fecha de notificación de la insistencia + sus días hábiles.")
 
     # ── Fase 4: Prórroga ─────────────────────────────────
     with st.expander("⚖️ Prórroga"):
@@ -232,14 +289,9 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
             oficio_solicitud_prorroga_oe = st.text_input(
                 "Nro. oficio solicitud prórroga OE", caso.get("oficio_solicitud_prorroga_oe", ""), key=f"{clave}_osoe",
             )
-            if oficios:
-                oficio_prorroga = st.selectbox(
-                    "Oficio SCE que responde la prórroga",
-                    oficios, index=None, placeholder="Selecciona el oficio relacionado",
-                    key=f"{clave}_op",
-                )
-            else:
-                st.info("No hay oficios registrados aún. Puedes actualizar este campo después.")
+            oficio_prorroga = _selector_oficio_nuevo(
+                st, "Oficio SCE que responde la prórroga", oficios, clave=f"{clave}_op",
+            ) or None
 
     # ── Observaciones ─────────────────────────────────
     observacion = st.text_area("Observación", caso.get("observacion", ""), key=f"{clave}_obs")
@@ -258,6 +310,12 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
     if prorroga_si and not oficio_prorroga and oficios:
         st.warning("Selecciona el oficio relacionado con la prórroga o desmarca la opción.")
         return
+    error_insistencia = _error_insistencia(
+        insistencia, oficio_no_respondido, fecha_insistencia, dias_insistencia, vencimiento_insistencia,
+    )
+    if error_insistencia:
+        st.error(error_insistencia)
+        return
     vencimiento_original = None
     if fecha_notificacion and dias_plazo:
         vencimiento_original = sumar_dias_laborables(fecha_notificacion, int(dias_plazo))
@@ -266,7 +324,7 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
         "destinatario": destinatario.strip(), "oficina": oficina, "estado": estado,
         "fecha_notificacion": fecha_notificacion, "hora_notificacion": None,
         "respuesta": (respuesta or "").strip(), "observacion": (observacion or "").strip(),
-        "insistencia": (insistencia or "").strip(),
+        "insistencia": insistencia,
         "prorroga": SOLICITADA if prorroga_si else SIN_PRORROGA,
         "dias_prorroga": None, "vencimiento_prorroga": None,
         "dias_plazo": int(dias_plazo) if dias_plazo else None,
@@ -274,6 +332,10 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
         "oficio_prorroga": oficio_prorroga,
         "oficio_respuesta_oe": (oficio_respuesta_oe or "").strip(),
         "oficio_solicitud_prorroga_oe": (oficio_solicitud_prorroga_oe or "").strip(),
+        "oficio_respondido": oficio_respondido, "oficio_no_respondido": oficio_no_respondido,
+        "fecha_insistencia": fecha_insistencia,
+        "dias_insistencia": int(dias_insistencia) if dias_insistencia else None,
+        "vencimiento_insistencia": vencimiento_insistencia,
     }
     try:
         with get_connection() as con:
@@ -294,6 +356,9 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
     if caso_id is None and estudios is not None:
         _formulario_nuevo(caso, acceso, clave, estudios, oficios)
         return
+    oficios_caso = oficios_del_caso(
+        caso.get("numero_oficio"), caso.get("insistencia"), caso.get("oficio_prorroga"),
+    )
     with st.form(clave):
         # ── Fase 1: Oficio Inicial SCE ─────────────────────────────────
         st.markdown("**📤 Oficio Inicial — SCE**")
@@ -332,21 +397,34 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
             _oficio_ref = caso.get("numero_oficio") or ""
             if _oficio_ref:
                 st.caption(f"Oficio SCE de referencia: **{_oficio_ref}**")
-            oficio_respuesta_oe = st.text_input("Nro. oficio respuesta OE", caso.get("oficio_respuesta_oe") or "")
+            r1, r2 = st.columns(2)
+            oficio_respondido = _selector_oficio(
+                r1, "oficio_respondido", oficios_caso, caso.get("oficio_respondido"),
+            )
+            oficio_respuesta_oe = r2.text_input("Nro. oficio respuesta OE", caso.get("oficio_respuesta_oe") or "")
             respuesta = st.text_area("Contenido de la respuesta", caso.get("respuesta", ""))
 
         # ── Fase 3: Insistencia SCE ─────────────────────────────────
         with st.expander("📤 Insistencia — SCE", expanded=bool(caso.get("insistencia"))):
-            if oficios:
-                _ins_actual = caso.get("insistencia") or None
-                _ins_opciones = oficios if not _ins_actual or _ins_actual in oficios else [_ins_actual, *oficios]
-                insistencia = st.selectbox(
-                    "Oficio SCE de insistencia", _ins_opciones,
-                    index=_ins_opciones.index(_ins_actual) if _ins_actual in _ins_opciones else None,
-                    placeholder="Selecciona el oficio de insistencia",
-                )
-            else:
-                insistencia = st.text_input("Nro. oficio de insistencia SCE", caso.get("insistencia", ""))
+            i1, i2 = st.columns(2)
+            oficio_no_respondido = _selector_oficio(
+                i1, "oficio_no_respondido", oficios_caso, caso.get("oficio_no_respondido"),
+            )
+            insistencia = _selector_oficio_nuevo(
+                i2, "Oficio SCE de insistencia", oficios, caso.get("insistencia"),
+            )
+            i3, i4, i5 = st.columns(3)
+            fecha_insistencia = i3.date_input(
+                "Notificación de la insistencia", caso.get("fecha_insistencia"), format="DD/MM/YYYY",
+            )
+            dias_insistencia = i4.number_input(
+                "Días de plazo de la insistencia (laborables)", min_value=1, step=1,
+                value=caso.get("dias_insistencia"),
+            )
+            vencimiento_insistencia = i5.date_input(
+                "Vencimiento de la insistencia", caso.get("vencimiento_insistencia"), format="DD/MM/YYYY",
+                help="Se calcula al guardar con la fecha y los días de plazo. Puedes corregirlo a mano.",
+            )
 
         # ── Fase 4: Prórroga ─────────────────────────────────
         tiene_prorroga = caso.get("prorroga", SIN_PRORROGA) != SIN_PRORROGA
@@ -365,18 +443,9 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
                 "Días de prórroga concedidos", min_value=1, step=1, value=caso.get("dias_prorroga"),
             )
             p3, p4 = st.columns(2)
-            if oficios:
-                _op_actual = caso.get("oficio_prorroga") or None
-                _op_opciones = oficios if not _op_actual or _op_actual in oficios else [_op_actual, *oficios]
-                oficio_prorroga = p3.selectbox(
-                    "Nro. oficio SCE concede/niega prórroga", _op_opciones,
-                    index=_op_opciones.index(_op_actual) if _op_actual in _op_opciones else None,
-                    placeholder="Selecciona el oficio relacionado",
-                )
-            else:
-                oficio_prorroga = p3.text_input(
-                    "Nro. oficio SCE concede/niega prórroga", caso.get("oficio_prorroga") or "",
-                )
+            oficio_prorroga = _selector_oficio_nuevo(
+                p3, "Nro. oficio SCE concede/niega prórroga", oficios, caso.get("oficio_prorroga"),
+            )
             vencimiento_prorroga = p4.date_input(
                 "Nuevo vencimiento verificado", caso.get("vencimiento_prorroga"), format="DD/MM/YYYY",
             )
@@ -402,18 +471,30 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
     if prorroga != CONCEDIDA and vencimiento_prorroga is not None:
         st.error("El nuevo vencimiento corresponde a una prórroga concedida. Ajusta la prórroga o borra la fecha.")
         return
+    error_insistencia = _error_insistencia(
+        insistencia, oficio_no_respondido, fecha_insistencia, dias_insistencia, vencimiento_insistencia,
+    )
+    if error_insistencia:
+        st.error(error_insistencia)
+        return
     datos = {
         "estudio": (estudio or "").strip(), "numero_oficio": oficio.strip().upper() or None,
         "destinatario": destinatario.strip(), "oficina": oficina, "estado": estado,
         "fecha_notificacion": fecha_notificacion, "hora_notificacion": hora_notificacion,
         "respuesta": respuesta.strip(), "observacion": observacion.strip(),
-        "insistencia": (insistencia or "").strip(),
+        "insistencia": insistencia,
         "prorroga": prorroga, "dias_prorroga": dias_prorroga,
         "vencimiento_original": vencimiento_original, "vencimiento_prorroga": vencimiento_prorroga,
         "dias_plazo": int(dias_plazo) if dias_plazo else None,
-        "oficio_prorroga": (oficio_prorroga or "").strip().upper() or None,
+        "oficio_prorroga": oficio_prorroga or None,
         "oficio_respuesta_oe": oficio_respuesta_oe.strip(),
         "oficio_solicitud_prorroga_oe": oficio_solicitud_prorroga_oe.strip(),
+        "oficio_respondido": oficio_respondido, "oficio_no_respondido": oficio_no_respondido,
+        "fecha_insistencia": fecha_insistencia,
+        "dias_insistencia": int(dias_insistencia) if dias_insistencia else None,
+        "vencimiento_insistencia": resolver_vencimiento_insistencia(
+            fecha_insistencia, dias_insistencia, vencimiento_insistencia, caso,
+        ),
     }
     try:
         with get_connection() as con:
@@ -474,7 +555,10 @@ def _valor_historial(campo: str, valor) -> str:
         return ESTADOS[valor]
     if campo == "prorroga":
         return PRORROGAS[valor]
-    if valor is not None and campo in ("fecha_notificacion", "vencimiento_original", "vencimiento_prorroga"):
+    if valor is not None and campo in (
+        "fecha_notificacion", "vencimiento_original", "vencimiento_prorroga",
+        "fecha_insistencia", "vencimiento_insistencia",
+    ):
         return date.fromisoformat(valor).strftime("%d/%m/%Y")
     return str(valor) if valor is not None else ""
 
