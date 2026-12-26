@@ -77,17 +77,6 @@ def _selector_oficio(
     )
 
 
-def _selector_oficio_nuevo(contenedor, etiqueta: str, oficios: list[str] | None, actual: str | None = None, clave: str | None = None) -> str:
-    """Selector de oficios SCE que también acepta un número todavía no registrado."""
-    opciones = oficios_del_caso(actual, *(oficios or []))
-    actual = (actual or "").strip().upper()
-    elegido = contenedor.selectbox(
-        etiqueta, opciones, index=opciones.index(actual) if actual else None,
-        placeholder="Selecciona o escribe el oficio", accept_new_options=True, key=clave,
-    )
-    return (elegido or "").strip().upper()
-
-
 def _error_insistencia(insistencia: str, oficio_no_respondido: str | None, fecha, dias, vencimiento) -> str | None:
     if not insistencia and (fecha or dias or vencimiento):
         return "Ingresa el oficio de insistencia o borra su fecha, sus días de plazo y su vencimiento."
@@ -180,11 +169,10 @@ def _mostrar_seguimiento(casos: list[dict], hoy: date, acceso: dict) -> None:
         format_func=lambda item: _nombre_caso(por_id[item]),
     )
     if caso_id is not None:
-        oficios_ref = sorted(c["numero_oficio"] for c in casos if c["numero_oficio"])
-        _mostrar_editor(por_id[caso_id], acceso, oficios=oficios_ref or None, destinatarios=_destinatarios(casos))
+        _mostrar_editor(por_id[caso_id], acceso, destinatarios=_destinatarios(casos))
 
 
-def _mostrar_editor(caso: dict, acceso: dict, *, oficios: list[str] | None = None, destinatarios: dict[str, str] | None = None) -> None:
+def _mostrar_editor(caso: dict, acceso: dict, *, destinatarios: dict[str, str] | None = None) -> None:
     llave = f"requerimientos_edicion_{acceso['oficina']}"
     editor = st.session_state.get(llave)
     if editor is None or editor["caso"]["id"] != caso["id"]:
@@ -209,11 +197,11 @@ def _mostrar_editor(caso: dict, acceso: dict, *, oficios: list[str] | None = Non
             )
     _formulario(
         editor["caso"], acceso, f"{llave}_{caso['id']}_{editor['version_formulario']}",
-        llave_editor=llave, oficios=oficios, destinatarios=destinatarios,
+        llave_editor=llave, destinatarios=destinatarios,
     )
 
 
-def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str], oficios: list[str] | None, destinatarios: dict[str, str] | None = None) -> None:
+def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str], destinatarios: dict[str, str] | None = None) -> None:
     """Formulario de creación sin st.form para permitir cálculo dinámico de vencimiento."""
     # ── Fase 1: Oficio Inicial SCE ─────────────────────────────────
     st.markdown("**📤 Oficio Inicial — SCE**")
@@ -281,7 +269,9 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
             ),
             clave=f"{clave}_onr", destinatarios=destinatarios,
         )
-        insistencia = _selector_oficio_nuevo(i2, "Oficio SCE de insistencia", oficios, clave=f"{clave}_ins")
+        insistencia = i2.text_input(
+            "Oficio SCE de insistencia", placeholder="Escribe el número de oficio", key=f"{clave}_ins",
+        ).strip().upper()
         i3, i4 = st.columns(2)
         fecha_insistencia = i3.date_input(
             "Notificación de la insistencia", None, format="DD/MM/YYYY", key=f"{clave}_fi",
@@ -304,9 +294,9 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
             oficio_solicitud_prorroga_oe = st.text_input(
                 "Nro. oficio solicitud prórroga OE", caso.get("oficio_solicitud_prorroga_oe", ""), key=f"{clave}_osoe",
             )
-            oficio_prorroga = _selector_oficio_nuevo(
-                st, "Oficio SCE que responde la prórroga", oficios, clave=f"{clave}_op",
-            ) or None
+            oficio_prorroga = st.text_input(
+                "Oficio SCE que responde la prórroga", placeholder="Escribe el número de oficio", key=f"{clave}_op",
+            ).strip().upper() or None
 
     # ── Observaciones ─────────────────────────────────
     observacion = st.text_area("Observación", caso.get("observacion", ""), key=f"{clave}_obs")
@@ -322,8 +312,8 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
     if estado == NOTIFICADO and fecha_notificacion is None:
         st.error("Ingresa la fecha de notificación.")
         return
-    if prorroga_si and not oficio_prorroga and oficios:
-        st.warning("Selecciona el oficio relacionado con la prórroga o desmarca la opción.")
+    if prorroga_si and not oficio_prorroga:
+        st.warning("Escribe el oficio SCE que responde la prórroga o desmarca la opción.")
         return
     error_insistencia = _error_insistencia(
         insistencia, oficio_no_respondido, fecha_insistencia, dias_insistencia, vencimiento_insistencia,
@@ -366,10 +356,10 @@ def _formulario_nuevo(caso: dict, acceso: dict, clave: str, estudios: list[str],
     st.rerun()
 
 
-def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None = None, estudios: list[str] | None = None, oficios: list[str] | None = None, destinatarios: dict[str, str] | None = None) -> None:
+def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None = None, estudios: list[str] | None = None, destinatarios: dict[str, str] | None = None) -> None:
     caso_id = caso.get("id")
     if caso_id is None and estudios is not None:
-        _formulario_nuevo(caso, acceso, clave, estudios, oficios, destinatarios)
+        _formulario_nuevo(caso, acceso, clave, estudios, destinatarios)
         return
     oficios_caso = oficios_del_caso(
         caso.get("numero_oficio"), caso.get("insistencia"), caso.get("oficio_prorroga"),
@@ -427,9 +417,10 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
                 i1, "oficio_no_respondido", oficios_caso, caso.get("oficio_no_respondido"),
                 destinatarios=destinatarios,
             )
-            insistencia = _selector_oficio_nuevo(
-                i2, "Oficio SCE de insistencia", oficios, caso.get("insistencia"),
-            )
+            insistencia = i2.text_input(
+                "Oficio SCE de insistencia", caso.get("insistencia") or "",
+                placeholder="Escribe el número de oficio",
+            ).strip().upper()
             i3, i4, i5 = st.columns(3)
             fecha_insistencia = i3.date_input(
                 "Notificación de la insistencia", caso.get("fecha_insistencia"), format="DD/MM/YYYY",
@@ -460,9 +451,10 @@ def _formulario(caso: dict, acceso: dict, clave: str, llave_editor: str | None =
                 "Días de prórroga concedidos", min_value=1, step=1, value=caso.get("dias_prorroga"),
             )
             p3, p4 = st.columns(2)
-            oficio_prorroga = _selector_oficio_nuevo(
-                p3, "Nro. oficio SCE concede/niega prórroga", oficios, caso.get("oficio_prorroga"),
-            )
+            oficio_prorroga = p3.text_input(
+                "Nro. oficio SCE concede/niega prórroga", caso.get("oficio_prorroga") or "",
+                placeholder="Escribe el número de oficio",
+            ).strip().upper()
             vencimiento_prorroga = p4.date_input(
                 "Nuevo vencimiento verificado", caso.get("vencimiento_prorroga"), format="DD/MM/YYYY",
             )
@@ -633,11 +625,9 @@ def mostrar_seguimiento_requerimientos() -> None:
             with get_connection() as con:
                 casos_existentes = listar_requerimientos(con, oficina=oficina, es_master=es_master)
             estudios_existentes = sorted({c["estudio"] for c in casos_existentes})
-            oficios_existentes = sorted(c["numero_oficio"] for c in casos_existentes if c["numero_oficio"])
             _formulario(
                 {}, acceso, f"requerimientos_nuevo_{oficina}_{contador}",
                 estudios=estudios_existentes or None,
-                oficios=oficios_existentes if oficios_existentes else None,
                 destinatarios=_destinatarios(casos_existentes),
             )
         else:
